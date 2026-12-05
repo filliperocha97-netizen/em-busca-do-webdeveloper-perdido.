@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<!-- Em busca do WebDeveloper Perdido — estrutura da página (SPA). Estilos em style.css, lógica em script.js. -->
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Em busca do WebDeveloper Perdido — Pré-Cadastro Beta</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700;900&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- Fundo decorativo (brasas geradas via JS) -->
+<div id="embers" aria-hidden="true"></div>
+
+<header id="topbar" hidden>
+  <div class="brand cin">⚜ Em busca do WebDeveloper Perdido</div>
+  <div class="who"><span class="chip" id="whoEmail"></span><button class="btn ghost sm" id="logoutBtn">Sair</button></div>
+</header>
+
+<!-- Todas as telas ficam aqui; o script.js alterna qual está visível -->
+<main id="app">
+
+<!-- TELA 1: LOGIN / CADASTRO -->
+<section class="screen" id="screen-auth">
+  <div class="authwrap">
+    <div class="panel auth">
+      <div class="crest" aria-hidden="true">⚔</div>
+      <h1>Em busca do WebDeveloper Perdido</h1>
+      <p class="sub">Pré-cadastro do Beta Fechado</p>
+      <div class="tabs" role="tablist">
+        <button role="tab" id="tabLogin" aria-selected="true" data-tab="login">Entrar</button>
+        <button role="tab" id="tabSignup" aria-selected="false" data-tab="signup">Criar Conta</button>
+        <span class="tabbar" id="tabbar"></span>
+      </div>
+      <form id="formLogin" novalidate>
+        <label for="lEmail">E-mail</label>
+        <input id="lEmail" type="email" autocomplete="email" placeholder="desenvolvedor@juntos.com">
+        <label for="lPass">Senha</label>
+        <input id="lPass" type="password" autocomplete="current-password" placeholder="••••••••">
+        <p class="msg" id="lMsg" role="alert"></p>
+        <button class="btn wide" type="submit">Vamos ao Trabalho</button>
+      </form>
+      <form id="formSignup" novalidate hidden>
+        <label for="sEmail">E-mail</label>
+        <input id="sEmail" type="email" autocomplete="email" placeholder="desenvolvedor@juntos.com">
+        <label for="sPass">Senha <small>(mín. 4 caracteres)</small></label>
+        <input id="sPass" type="password" autocomplete="new-password" placeholder="••••••••">
+        <p class="msg" id="sMsg" role="alert"></p>
+        <button class="btn wide" type="submit">Forjar Conta</button>
+      </form>
+    </div>
+  </div>
+</section>
+
+<!-- TELA 2: CRIAÇÃO DE PERSONAGEM -->
+<section class="screen" id="screen-create" hidden>
+  <div class="head">
+    <h2>Forje seu Herói</h2>
+    <p class="sub">Cinco passos separam você da busca pelo WebDeveloper Perdido.</p>
+  </div>
+  <div class="backrow"><button class="btn ghost sm" id="backLobby">← Meus Personagens</button></div>
+  <div class="progress" aria-hidden="true"><i id="progBar"></i></div>
+  <ol class="stepper" id="stepper"></ol>
+
+  <div class="step panel" id="st1"><h3><b>1</b> Gênero</h3><div class="opts" id="optG"></div></div>
+  <div class="step panel" id="st2"><h3><b>2</b> Raça</h3><div class="opts" id="optR"></div></div>
+  <div class="step panel" id="st3"><h3><b>3</b> Classe</h3><div class="opts" id="optC"></div></div>
+  <div class="step panel" id="st4"><h3><b>4</b> Escolha seu Visual</h3>
+    <p class="hint" id="visHint">Selecione gênero, raça e classe para revelar 3 visuais únicos.</p>
+    <div class="visuals" id="visuals"></div>
+  </div>
+  <div class="step panel" id="st5"><h3><b>5</b> Nome do Herói</h3>
+    <input id="heroName" type="text" maxlength="20" placeholder="Ex.: Thorgrim, Elowen, Kaelith…" autocomplete="off">
+    <p class="hint">Entre 2 e 20 caracteres.</p>
+  </div>
+
+  <div class="finish">
+    <p class="hint" id="missing"></p>
+    <button class="btn" id="finishBtn" disabled>⚜ Finalizar Personagem</button>
+  </div>
+</section>
+
+<!-- TELA LOBBY: MEUS PERSONAGENS -->
+<section class="screen" id="screen-lobby" hidden>
+  <div class="head">
+    <h2>Meus Personagens</h2>
+    <p class="sub" id="lobbyCount"></p>
+  </div>
+  <div class="lobbyact"><button class="btn big" id="createNew">+ Criar Novo Personagem</button></div>
+  <div class="hgrid" id="lobbyList"></div>
+</section>
+
+<!-- TELA 4: RESUMO FINAL -->
+<section class="screen" id="screen-final" hidden>
+  <div class="head">
+    <h2>Seu Herói Está Pronto</h2>
+    <p class="sub">Beta Fechado de Em busca do WebDeveloper Perdido</p>
+  </div>
+  <div class="panel sum">
+    <div class="sumfig" id="sumFig"></div>
+    <div class="sumdata">
+      <span class="lvl" id="sumLvl"></span>
+      <h3 class="cin" id="sumName"></h3>
+      <p class="sumvis" id="sumVis"></p>
+      <dl>
+        <div><dt>Raça</dt><dd id="sumRace"></dd></div>
+        <div><dt>Classe</dt><dd id="sumClass"></dd></div>
+        <div><dt>Gênero</dt><dd id="sumGender"></dd></div>
+        <div><dt>Visual</dt><dd id="sumVisual"></dd></div>
+      </dl>
+      <p class="sumdesc" id="sumDesc"></p>
+      <p class="keymsg">✉ A Key da beta será enviada para <strong id="sumEmail"></strong>.</p>
+      <div class="sumbtns">
+        <button class="btn" id="reopenLaunch">🔔 Ver Lançamento</button>
+        <button class="btn ghost" id="backLobby2">← Meus Personagens</button>
+      </div>
+    </div>
+  </div>
+</section>
+</main>
+
+<!-- MODAL: CONFIRMAÇÃO BETA -->
+<div class="overlay" id="modalOk" hidden role="dialog" aria-modal="true" aria-labelledby="okTitle">
+  <div class="dialog">
+    <div class="seal" aria-hidden="true">✦</div>
+    <h3 id="okTitle" class="cin">Personagem criado com sucesso!</h3>
+    <p>A Key para o beta do jogo será enviada diretamente no seu e-mail (<strong id="okEmail"></strong>).</p>
+    <button class="btn" id="okBtn">OK</button>
+  </div>
+</div>
+
+<!-- POP-UP DE LANÇAMENTO -->
+<div class="overlay" id="modalLaunch" hidden role="dialog" aria-modal="true" aria-labelledby="lnTitle">
+  <div class="dialog launch">
+    <span class="rune r1" aria-hidden="true">ᚠ</span><span class="rune r2" aria-hidden="true">ᛟ</span><span class="rune r3" aria-hidden="true">ᚹ</span>
+    <div class="seal" aria-hidden="true">⚔</div>
+    <p class="kicker">Anúncio Real</p>
+    <h3 id="lnTitle" class="cin">O lançamento do jogo será realizado dia 6, totalmente online!</h3>
+    <p class="when" id="lnWhen"></p>
+    <div class="cd" id="cd">
+      <div><b data-u="d">00</b><span>dias</span></div>
+      <div><b data-u="h">00</b><span>horas</span></div>
+      <div><b data-u="m">00</b><span>min</span></div>
+      <div><b data-u="s">00</b><span>seg</span></div>
+    </div>
+    <p class="today" id="lnToday" hidden>🎉 O lançamento é HOJE! Prepare-se para encontrar o WebDeveloper Perdido.</p>
+    <button class="btn" id="launchBtn">Entendi</button>
+  </div>
+</div>
+
+<script src="script.js"></script>
+</body>
+</html>
