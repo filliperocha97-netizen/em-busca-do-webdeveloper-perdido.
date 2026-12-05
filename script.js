@@ -17,7 +17,7 @@
    ║  a segurança vem das políticas RLS do banco. NUNCA use aqui  ║
    ║  a chave "service_role".                                     ║
    ╚══════════════════════════════════════════════════════════════╝ */
-const SUPABASE_URL = 'https://ipultuqunsaihpekdhma.supabase.co/rest/v1/';
+const SUPABASE_URL = 'https://ipultuqunsaihpekdhma.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_dzRIb8nyDf-G8X3YhG4psA_xKr0YW6O';
 /* ═══════════════════════ FIM DA CONFIGURAÇÃO ═══════════════════════ */
 
