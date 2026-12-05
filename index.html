@@ -45,7 +45,7 @@
       <form id="formSignup" novalidate hidden>
         <label for="sEmail">E-mail</label>
         <input id="sEmail" type="email" autocomplete="email" placeholder="desenvolvedor@juntos.com">
-        <label for="sPass">Senha <small>(mín. 4 caracteres)</small></label>
+        <label for="sPass">Senha <small>(mín. 6 caracteres)</small></label>
         <input id="sPass" type="password" autocomplete="new-password" placeholder="••••••••">
         <p class="msg" id="sMsg" role="alert"></p>
         <button class="btn wide" type="submit">Forjar Conta</button>
@@ -150,6 +150,10 @@
   </div>
 </div>
 
+<!-- Supabase JS (CDN oficial, sem build) -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<!-- Reserva: se o jsDelivr falhar, tenta o unpkg -->
+<script>window.supabase||document.write('<script src="https://unpkg.com/@supabase/supabase-js@2"><\/script>')</script>
 <script src="script.js"></script>
 </body>
 </html>
