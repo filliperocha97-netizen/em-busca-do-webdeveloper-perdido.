@@ -25,11 +25,15 @@ const SUPABASE_ANON_KEY = 'sb_publishable_dzRIb8nyDf-G8X3YhG4psA_xKr0YW6O';
 'use strict';
 var $=function(s){return document.querySelector(s)};
 /* ===== SUPABASE (cliente e estado) ===== */
-var sb=null;
-try{
- if(window.supabase&&SUPABASE_URL.indexOf('SUA_')!==0&&SUPABASE_ANON_KEY.indexOf('SUA_')!==0)
-  sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);
-}catch(e){sb=null}
+var sb=null,CFG_MSG='';
+if(SUPABASE_URL.indexOf('SUA_')===0||SUPABASE_ANON_KEY.indexOf('SUA_')===0){
+ CFG_MSG='⚠ Configure SUPABASE_URL e SUPABASE_ANON_KEY no topo do script.js.';
+}else if(!window.supabase){
+ CFG_MSG='⚠ A biblioteca do Supabase não carregou (CDN bloqueada ou sem internet). Verifique a tag <script> no index.html.';
+}else{
+ try{sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY)}
+ catch(e){CFG_MSG='⚠ Erro ao iniciar o Supabase: '+e.message}
+}
 var me=null;          // usuário autenticado: {id, email}
 var lastChar=null;    // último personagem criado/aberto
 /* Tradução entre os ids da interface e os valores guardados no banco */
@@ -56,7 +60,6 @@ function setTab(t){var s=t==='signup';tabs.classList.toggle('signup',s);$('#tabL
 document.querySelectorAll('[data-tab]').forEach(function(b){b.addEventListener('click',function(){setTab(b.dataset.tab)})});
 var emailRe=/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 function msg(el,text,ok){el.textContent=text;el.className='msg'+(ok?' ok':'')}
-var CFG_MSG='⚠ Configure SUPABASE_URL e SUPABASE_ANON_KEY no topo do script.js.';
 /* Traduz os erros do Supabase para mensagens claras em português */
 function traduz(err){
  var t=((err&&err.message)||'').toLowerCase();
