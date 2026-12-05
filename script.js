@@ -1,27 +1,44 @@
 /*
  * Em busca do WebDeveloper Perdido — Pré-cadastro Beta
- * Lógica da SPA (JavaScript puro, sem dependências):
- *   - Login e cadastro (contas salvas no localStorage)
- *   - Lobby "Meus Personagens" (lista de heróis por conta, sem edição)
+ * Lógica da SPA (JavaScript puro) integrada ao Supabase:
+ *   - Autenticação oficial do Supabase (signUp, signInWithPassword, signOut)
+ *   - Lobby "Meus Personagens" lendo a tabela `personagens` do banco
  *   - Criador de personagem em 5 passos, com visuais SVG gerados por código
  *   - Modal de confirmação da Key e pop-up de lançamento com contagem regressiva
  *
- * Chaves do localStorage:
- *   valdrath_users   -> objeto { email: { email, hash, characters: [...] } }
- *   valdrath_session -> e-mail do usuário logado
- *
- * Aviso: tudo roda no navegador; o hash da senha NÃO substitui um backend real.
+ * Os personagens são imutáveis: o banco (RLS + trigger) bloqueia UPDATE.
+ * Veja supabase.sql para criar a tabela e as políticas de segurança.
  */
+
+/* ╔══════════════════════════════════════════════════════════════╗
+   ║  CONFIGURAÇÃO DO SUPABASE — COLE SUAS CHAVES AQUI            ║
+   ║  Painel Supabase → Project Settings → API                    ║
+   ║  A chave "anon / public" é feita para ficar no front-end;    ║
+   ║  a segurança vem das políticas RLS do banco. NUNCA use aqui  ║
+   ║  a chave "service_role".                                     ║
+   ╚══════════════════════════════════════════════════════════════╝ */
+const SUPABASE_URL = 'SUA_URL_DO_SUPABASE';
+const SUPABASE_ANON_KEY = 'SUA_CHAVE_ANON_DO_SUPABASE';
+/* ═══════════════════════ FIM DA CONFIGURAÇÃO ═══════════════════════ */
+
 (function(){
 'use strict';
 var $=function(s){return document.querySelector(s)};
-var mem={};
-var ls={get:function(k){try{return localStorage.getItem(k)}catch(e){return mem[k]==null?null:mem[k]}},set:function(k,v){try{localStorage.setItem(k,v)}catch(e){mem[k]=v}},del:function(k){try{localStorage.removeItem(k)}catch(e){delete mem[k]}}};
-var lastChar=null;
-function chars(u){if(!Array.isArray(u.characters)){u.characters=u.character?[Object.assign({id:'c'+u.createdAt,level:1},u.character)]:[];delete u.character}return u.characters}
-function users(){try{return JSON.parse(ls.get('valdrath_users')||'{}')}catch(e){return {}}}
-function saveUsers(u){ls.set('valdrath_users',JSON.stringify(u))}
-async function hash(pw){try{var b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('valdrath::'+pw));return Array.from(new Uint8Array(b)).map(function(x){return x.toString(16).padStart(2,'0')}).join('')}catch(e){return 'p:'+btoa(unescape(encodeURIComponent(pw)))}}
+/* ===== SUPABASE (cliente e estado) ===== */
+var sb=null;
+try{
+ if(window.supabase&&SUPABASE_URL.indexOf('SUA_')!==0&&SUPABASE_ANON_KEY.indexOf('SUA_')!==0)
+  sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);
+}catch(e){sb=null}
+var me=null;          // usuário autenticado: {id, email}
+var lastChar=null;    // último personagem criado/aberto
+/* Tradução entre os ids da interface e os valores guardados no banco */
+var DB_G={m:'masculino',f:'feminino'},DB_G_REV={masculino:'m',feminino:'f'};
+function fromRow(r){
+ var g=DB_G_REV[r.genero],v=r.visual_escolhido-1,vis=visualsFor(g,r.raca,r.classe)[v];
+ return {id:r.id,name:r.nome,g:g,r:r.raca,c:r.classe,v:v,level:r.nivel,visualName:vis.name,desc:vis.desc,createdAt:r.created_at};
+}
+function setBusy(form,busy){var b=form.querySelector('button[type=submit]');b.disabled=busy;b.style.opacity=busy?.6:''}
 
 /* embers */
 (function(){var h=$('#embers');for(var i=0;i<18;i++){var e=document.createElement('i');e.className='ember';e.style.left=Math.random()*100+'%';e.style.animationDuration=(7+Math.random()*9)+'s';e.style.animationDelay=(-Math.random()*12)+'s';e.style.transform='scale('+(.6+Math.random()*1.2)+')';h.appendChild(e)}})();
@@ -33,40 +50,66 @@ var lastFocus=null;
 function openModal(el,focusEl){lastFocus=document.activeElement;el.hidden=false;void el.offsetWidth;el.classList.add('open');setTimeout(function(){focusEl.focus()},60)}
 function closeModal(el){el.classList.remove('open');setTimeout(function(){el.hidden=true},300);if(lastFocus&&lastFocus.focus)try{lastFocus.focus()}catch(e){}}
 
-/* ===== AUTH ===== */
+/* ===== AUTH (Supabase Auth) ===== */
 var tabs=$('.tabs');
 function setTab(t){var s=t==='signup';tabs.classList.toggle('signup',s);$('#tabLogin').setAttribute('aria-selected',!s);$('#tabSignup').setAttribute('aria-selected',s);$('#formLogin').hidden=s;$('#formSignup').hidden=!s;$('#lMsg').textContent='';$('#sMsg').textContent=''}
 document.querySelectorAll('[data-tab]').forEach(function(b){b.addEventListener('click',function(){setTab(b.dataset.tab)})});
 var emailRe=/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 function msg(el,text,ok){el.textContent=text;el.className='msg'+(ok?' ok':'')}
+var CFG_MSG='⚠ Configure SUPABASE_URL e SUPABASE_ANON_KEY no topo do script.js.';
+/* Traduz os erros do Supabase para mensagens claras em português */
+function traduz(err){
+ var t=((err&&err.message)||'').toLowerCase();
+ if(t.indexOf('invalid login')>=0)return 'E-mail ou senha incorretos. Verifique e tente novamente.';
+ if(t.indexOf('not confirmed')>=0)return 'Confirme seu e-mail pelo link que enviamos antes de entrar.';
+ if(t.indexOf('already')>=0)return 'Este e-mail já está cadastrado. Use a aba Entrar.';
+ if(t.indexOf('rate limit')>=0||t.indexOf('too many')>=0)return 'Muitas tentativas. Aguarde um instante e tente de novo.';
+ if(t.indexOf('password')>=0)return 'Senha inválida: use pelo menos 6 caracteres.';
+ if(t.indexOf('failed to fetch')>=0||t.indexOf('network')>=0)return 'Sem conexão com o servidor. Tente novamente.';
+ return 'Erro: '+((err&&err.message)||'tente novamente.');
+}
 
 $('#formSignup').addEventListener('submit',async function(ev){
-  ev.preventDefault();var m=$('#sMsg');
-  var email=$('#sEmail').value.trim().toLowerCase(),pw=$('#sPass').value;
-  if(!email||!pw)return msg(m,'Preencha e-mail e senha.');
-  if(!emailRe.test(email))return msg(m,'Informe um e-mail válido.');
-  if(pw.length<4)return msg(m,'A senha precisa ter pelo menos 4 caracteres.');
-  var u=users();
-  if(u[email])return msg(m,'Este e-mail já está cadastrado. Use a aba Entrar.');
-  u[email]={email:email,hash:await hash(pw),character:null,createdAt:Date.now()};
-  saveUsers(u);
-  msg(m,'Conta criada com sucesso! Redirecionando para o login…',true);
+ ev.preventDefault();var m=$('#sMsg'),form=this;
+ var email=$('#sEmail').value.trim().toLowerCase(),pw=$('#sPass').value;
+ if(!email||!pw)return msg(m,'Preencha e-mail e senha.');
+ if(!emailRe.test(email))return msg(m,'Informe um e-mail válido.');
+ if(pw.length<6)return msg(m,'A senha precisa ter pelo menos 6 caracteres.');
+ if(!sb)return msg(m,CFG_MSG);
+ setBusy(form,true);msg(m,'Forjando sua conta…',true);
+ try{
+  var res=await sb.auth.signUp({email:email,password:pw});
+  if(res.error)return msg(m,traduz(res.error));
+  /* Com "Confirm email" ativo, e-mail repetido volta sem erro e com identities vazio */
+  if(res.data.user&&res.data.user.identities&&res.data.user.identities.length===0)return msg(m,'Este e-mail já está cadastrado. Use a aba Entrar.');
+  var confirma=!res.data.session;
+  if(res.data.session)await sb.auth.signOut();   // mantém o fluxo: cadastro → login
+  msg(m,'Conta criada com sucesso!'+(confirma?' Confirme o link enviado ao seu e-mail e depois entre.':' Redirecionando para o login…'),true);
   $('#lEmail').value=email;$('#lPass').value='';$('#sPass').value='';
-  setTimeout(function(){setTab('login');msg($('#lMsg'),'Conta criada! Agora é só entrar.',true);$('#lPass').focus()},1300);
+  setTimeout(function(){setTab('login');msg($('#lMsg'),confirma?'Conta criada! Confirme seu e-mail e entre.':'Conta criada! Agora é só entrar.',true);$('#lPass').focus()},confirma?2200:1300);
+ }catch(e){msg(m,traduz(e))}
+ finally{setBusy(form,false)}
 });
 $('#formLogin').addEventListener('submit',async function(ev){
-  ev.preventDefault();var m=$('#lMsg');
-  var email=$('#lEmail').value.trim().toLowerCase(),pw=$('#lPass').value;
-  if(!email||!pw)return msg(m,'Preencha e-mail e senha.');
-  var u=users()[email];
-  if(!u||u.hash!==await hash(pw))return msg(m,'E-mail ou senha incorretos. Verifique e tente novamente.');
+ ev.preventDefault();var m=$('#lMsg'),form=this;
+ var email=$('#lEmail').value.trim().toLowerCase(),pw=$('#lPass').value;
+ if(!email||!pw)return msg(m,'Preencha e-mail e senha.');
+ if(!sb)return msg(m,CFG_MSG);
+ setBusy(form,true);
+ try{
+  var res=await sb.auth.signInWithPassword({email:email,password:pw});
+  if(res.error)return msg(m,traduz(res.error));
   $('#lPass').value='';msg(m,'');
-  login(email);
+  login(res.data.user);
+ }catch(e){msg(m,traduz(e))}
+ finally{setBusy(form,false)}
 });
-function login(email){ls.set('valdrath_session',email);$('#whoEmail').textContent=email;$('#topbar').hidden=false;goLobby()}
-function logout(){ls.del('valdrath_session');$('#topbar').hidden=true;$('#lMsg').textContent='';closeLaunchNow();setTab('login');show('auth')}
+function login(user){me={id:user.id,email:user.email};$('#whoEmail').textContent=me.email;$('#topbar').hidden=false;goLobby()}
+async function logout(){
+ try{if(sb)await sb.auth.signOut()}catch(e){}
+ me=null;lastChar=null;$('#topbar').hidden=true;$('#lMsg').textContent='';closeLaunchNow();setTab('login');show('auth');
+}
 $('#logoutBtn').addEventListener('click',logout);
-function curUser(){var e=ls.get('valdrath_session');return e?users()[e]:null}
 
 /* ===== DADOS ===== */
 var GENDERS=[{id:'m',label:'Masculino',ico:'♂'},{id:'f',label:'Feminino',ico:'♀'}];
@@ -209,25 +252,39 @@ function renderVisuals(){
 $('#heroName').addEventListener('input',refresh);
 $('#heroName').addEventListener('keydown',function(e){if(e.key==='Enter'&&!$('#finishBtn').disabled)$('#finishBtn').click()});
 
-$('#finishBtn').addEventListener('click',function(){
- if($('#finishBtn').disabled)return;
- var all=users(),email=ls.get('valdrath_session'),u=all[email];if(!u)return logout();
- var vis=visualsFor(st.g,st.r,st.c)[st.v];
- lastChar={id:'c'+Date.now()+Math.random().toString(36).slice(2,6),name:$('#heroName').value.trim(),g:st.g,r:st.r,c:st.c,v:st.v,level:1,visualName:vis.name,desc:vis.desc,createdAt:Date.now()};
- chars(u).push(lastChar);
- saveUsers(all);
- $('#okEmail').textContent=email;
+/* Salva o personagem direto na tabela `personagens` do Supabase */
+$('#finishBtn').addEventListener('click',async function(){
+ var btn=$('#finishBtn');
+ if(btn.disabled||!me||!sb)return;
+ btn.disabled=true;btn.textContent='Salvando…';
+ var row={user_id:me.id,nome:$('#heroName').value.trim(),genero:DB_G[st.g],raca:st.r,classe:st.c,visual_escolhido:st.v+1,nivel:1};
+ var res;
+ try{res=await sb.from('personagens').insert(row).select().single()}catch(e){res={error:e}}
+ btn.textContent='⚜ Finalizar Personagem';
+ if(res.error){refresh();$('#missing').textContent='Não foi possível salvar: '+(res.error.message||'tente novamente.');return}
+ lastChar=fromRow(res.data);
+ refresh();
+ $('#okEmail').textContent=me.email;
  openModal($('#modalOk'),$('#okBtn'));
 });
 $('#okBtn').addEventListener('click',function(){closeModal($('#modalOk'));renderFinal(lastChar);show('final');setTimeout(openLaunch,700)});
 $('#backLobby').addEventListener('click',goLobby);
 $('#backLobby2').addEventListener('click',function(){closeLaunchNow();goLobby()});
 $('#createNew').addEventListener('click',function(){initCreate();show('create')});
-function goLobby(){renderLobby();show('lobby')}
-function renderLobby(){
- var u=curUser(),list=u?chars(u):[],box=$('#lobbyList');box.innerHTML='';
+function goLobby(){show('lobby');renderLobby()}
+/* Busca os heróis do usuário logado no banco (o RLS já filtra por dono) */
+async function renderLobby(){
+ var box=$('#lobbyList');
+ function aviso(txt){box.innerHTML='';var d=document.createElement('div');d.className='lempty';d.textContent=txt;box.appendChild(d)}
+ $('#lobbyCount').textContent='';aviso('Carregando seus heróis…');
+ if(!sb||!me)return aviso(CFG_MSG);
+ var res;
+ try{res=await sb.from('personagens').select('*').eq('user_id',me.id).order('created_at',{ascending:true})}catch(e){res={error:e}}
+ if(res.error)return aviso('Não foi possível carregar seus personagens: '+(res.error.message||'erro de conexão'));
+ var list=res.data.map(fromRow);
+ box.innerHTML='';
  $('#lobbyCount').textContent=list.length?list.length+(list.length>1?' heróis criados':' herói criado')+' nesta conta':'Nenhum herói ainda';
- if(!list.length){box.innerHTML='<div class="lempty">⚔ Você ainda não criou nenhum personagem.<br>Clique em “+ Criar Novo Personagem” para começar.</div>';return}
+ if(!list.length)return aviso('⚔ Você ainda não criou nenhum personagem. Clique em “+ Criar Novo Personagem” para começar.');
  list.forEach(function(ch,i){
   var p=PAL[ch.v],b=document.createElement('button');b.type='button';b.className='hcard';b.style.setProperty('--vglow2',p.b);b.style.animationDelay=(i*.07)+'s';
   b.innerHTML='<span class="lvl"></span><div class="fig">'+figure(ch.g,ch.r,ch.c,ch.v)+'</div><div class="hn"></div><div class="hm"></div>';
@@ -240,14 +297,14 @@ function renderLobby(){
 
 /* ===== FINAL ===== */
 function renderFinal(ch){
- var u=curUser();if(!u||!ch)return;
+ if(!ch||!me)return;
  var p=PAL[ch.v];
  var fig=$('#sumFig');fig.style.setProperty('--vglow2',p.b);fig.innerHTML=figure(ch.g,ch.r,ch.c,ch.v);
  $('#sumName').textContent=ch.name;$('#sumLvl').textContent='NÍVEL '+(ch.level||1);
  $('#sumVis').textContent=ch.visualName;
  $('#sumRace').textContent=lab(RACES,ch.r);$('#sumClass').textContent=lab(CLASSES,ch.c);$('#sumGender').textContent=lab(GENDERS,ch.g);
  $('#sumVisual').textContent='Visual '+(ch.v+1)+' · '+ch.visualName;
- $('#sumDesc').textContent=ch.desc;$('#sumEmail').textContent=u.email;
+ $('#sumDesc').textContent=ch.desc;$('#sumEmail').textContent=me.email;
 }
 
 /* ===== LANÇAMENTO + CONTAGEM ===== */
@@ -271,8 +328,14 @@ $('#modalLaunch').addEventListener('click',function(e){if(e.target===this)closeL
 $('#reopenLaunch').addEventListener('click',openLaunch);
 document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!$('#modalLaunch').hidden)closeLaunch()});
 
-/* ===== INÍCIO ===== */
-var sess=curUser();
-if(sess){$('#whoEmail').textContent=sess.email;$('#topbar').hidden=false;goLobby()}
-else{ls.del('valdrath_session');show('auth')}
+/* ===== INÍCIO: restaura a sessão do Supabase, se houver ===== */
+show('');
+(async function(){
+ if(!sb){show('auth');msg($('#lMsg'),CFG_MSG);msg($('#sMsg'),CFG_MSG);return}
+ try{
+  var res=await sb.auth.getSession();
+  if(res.data&&res.data.session)return login(res.data.session.user);
+ }catch(e){}
+ show('auth');
+})();
 })();
